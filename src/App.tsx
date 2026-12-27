@@ -18,12 +18,14 @@ import type {
 } from './types';
 
 function getInitialRoute(): { view: AppView; authMode: 'login' | 'register' } {
-  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (pathname === '/admin') return { view: 'admin', authMode: 'login' };
-  if (pathname === '/payment') return { view: 'payment', authMode: 'login' };
-  if (pathname === '/studio') return { view: 'studio', authMode: 'login' };
-  if (pathname === '/register') return { view: 'auth', authMode: 'register' };
-  if (pathname === '/login') return { view: 'auth', authMode: 'login' };
+  const rawHash = window.location.hash.replace(/^#\/?/, '').replace(/\/+$/, '');
+  const pathname = (window.location.pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  const target = rawHash ? `/${rawHash.toLowerCase()}` : pathname;
+  if (target === '/admin') return { view: 'admin', authMode: 'login' };
+  if (target === '/payment') return { view: 'payment', authMode: 'login' };
+  if (target === '/studio') return { view: 'studio', authMode: 'login' };
+  if (target === '/register') return { view: 'auth', authMode: 'register' };
+  if (target === '/login') return { view: 'auth', authMode: 'login' };
   return { view: 'home', authMode: 'login' };
 }
 

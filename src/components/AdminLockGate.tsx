@@ -27,16 +27,22 @@ export function AdminLockGate({ onUnlocked, onBackHome }: AdminLockGateProps) {
     async function loadStatus() {
       try {
         const res = await fetch('/api/admin/status', { cache: 'no-store' });
-        if (!res.ok) {
-          throw new Error('Unable to reach admin verification service.');
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('BACKEND_UNAVAILABLE');
         }
         const data = (await res.json()) as AdminStatusResponse;
         if (active) {
           setNeedsSetup(Boolean(data.needsSetup));
         }
-      } catch {
+      } catch (err) {
         if (active) {
-          setError('অ্যাডমিন সার্ভারের সাথে সংযোগ করা যায়নি। পেজ রিলোড করুন।');
+          const isBackendMissing = err instanceof Error && err.message === 'BACKEND_UNAVAILABLE';
+          setError(
+            isBackendMissing
+              ? 'এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার (server.ts) চালু নেই। স্ট্যাটিক Vercel ডিপ্লয়মেন্টে /api কাজ করে না — সম্পূর্ণ অ্যাডমিন ও লগইন সিস্টেম চালাতে Node.js সার্ভারে বা AI Studio Publish লিংকে চালান।'
+              : 'অ্যাডমিন সার্ভারের সাথে সংযোগ করা যায়নি। পেজ রিলোড করুন।'
+          );
         }
       } finally {
         if (active) {
