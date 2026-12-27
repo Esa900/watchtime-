@@ -1,0 +1,296 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized admin record granting access to payment review and membership management.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Admin email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Private user account profile isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Verified account email."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "User display name."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "Admin-controlled membership entitlement granting access to the multi-screen YouTube studio.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Owner email for admin display."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["6_months", "1_year", "lifetime"],
+          "description": "Active subscription tier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"],
+          "description": "Membership lock status."
+        },
+        "approvedPaymentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference ID of the approved payment document."
+        },
+        "activatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when membership was activated."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiry timestamp, or null for lifetime."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last admin modification timestamp."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who last updated this membership."
+        }
+      },
+      "required": ["uid", "userEmail", "planId", "status", "approvedPaymentId", "activatedAt", "expiresAt", "updatedAt", "updatedBy"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Manual bKash or Nagad Send Money transaction submission awaiting admin approval.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID matching the path wildcard."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Submitting user UID."
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Submitting user email."
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Submitting user display name."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["6_months", "1_year", "lifetime"],
+          "description": "Requested membership plan."
+        },
+        "amountBdt": {
+          "type": "number",
+          "enum": [2250, 3900, 6500],
+          "description": "Exact payment amount in BDT matching the plan."
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bkash", "nagad"],
+          "description": "Mobile banking method used."
+        },
+        "senderNumber": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^01[3-9][0-9]{8}$",
+          "description": "11-digit Bangladeshi mobile number used to send money."
+        },
+        "trxId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Za-z0-9]{6,20}$",
+          "description": "bKash or Nagad transaction ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Approval workflow status."
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional note from admin during review."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who reviewed the payment."
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of admin review."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server submission timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["id", "userId", "userEmail", "userName", "planId", "amountBdt", "method", "senderNumber", "trxId", "status", "createdAt", "updatedAt"]
+    },
+    "VideoSession": {
+      "title": "VideoSession",
+      "description": "Saved multi-screen YouTube video launch configuration for active members.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID matching path wildcard."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID."
+        },
+        "videoId": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^[a-zA-Z0-9_\\-]{11}$",
+          "description": "11-character YouTube video ID."
+        },
+        "videoUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300,
+          "description": "Original YouTube link."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User label for the saved video."
+        },
+        "screenCount": {
+          "type": "number",
+          "enum": [4, 6, 10, 20],
+          "description": "Selected screen grid size."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["id", "userId", "videoId", "videoUrl", "title", "screenCount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Allowlist of additional administrator UIDs."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profiles."
+    },
+    "/memberships/{uid}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "Admin-managed membership status locking or unlocking the multi-screen studio."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "bKash and Nagad transaction submissions awaiting admin verification."
+    },
+    "/videoSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/VideoSession" },
+      "description": "Saved multi-screen video presets created by active members."
+    }
+  }
+}

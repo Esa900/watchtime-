@@ -1,0 +1,6 @@
+{
+  "name": "WatchGrid — YouTube Multi-Screen Watch Time Studio",
+  "description": "Membership-gated multi-screen YouTube watch time studio with VPN readiness checklist, bKash/Nagad payment submission (01750721835), admin approval dashboard, and 10/20-screen synchronized playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
