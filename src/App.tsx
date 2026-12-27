@@ -92,15 +92,15 @@ function WatchGridApp() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Poll /api/auth/me every 5s while logged in and locked/pending so admin approval unlocks studio automatically
+  // Live sync /api/auth/me every 3s while logged in so admin Approve/Unlock AND Lock take effect immediately
   useEffect(() => {
-    if (!authToken || hasAccess) return;
+    if (!authToken) return;
     let active = true;
 
     const refreshMe = async () => {
       if (document.hidden) return;
       try {
-        const res = await fetch('/api/auth/me', {
+        const res = await fetch(`/api/auth/me?_=${Date.now()}`, {
           cache: 'no-store',
           headers: { Authorization: `Bearer ${authToken}` },
         });
@@ -131,12 +131,12 @@ function WatchGridApp() {
       }
     };
 
-    const id = window.setInterval(() => void refreshMe(), 5000);
+    const id = window.setInterval(() => void refreshMe(), 3000);
     return () => {
       active = false;
       window.clearInterval(id);
     };
-  }, [authToken, hasAccess]);
+  }, [authToken]);
 
   const handleLockAdmin = useCallback(async () => {
     const token = adminToken;

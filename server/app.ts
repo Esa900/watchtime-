@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import type { Express, Request, Response } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,7 +13,7 @@ const ADMIN_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_AUTH_ATTEMPTS = 12;
 
-// On Vercel serverless, the project directory is read-only; /tmp is writable per instance.
+// On Vercel serverless, project directory is read-only; /tmp is writable per warm instance.
 const DATA_DIR = process.env.VERCEL
   ? path.join('/tmp', 'watchgrid-data')
   : path.resolve(__dirname, '..', 'data');
@@ -118,9 +118,13 @@ function emptyStore(): StoreData {
   };
 }
 
+let lastStoreMtimeMs = 0;
+
 function loadStore(): StoreData {
   try {
     if (!fs.existsSync(STORE_PATH)) return emptyStore();
+    const stat = fs.statSync(STORE_PATH);
+    lastStoreMtimeMs = stat.mtimeMs;
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoreData>;
     return {
@@ -136,16 +140,31 @@ function loadStore(): StoreData {
   }
 }
 
-const store: StoreData = loadStore();
+let store: StoreData = loadStore();
+
+// Re-read store from disk if another process/worker updated it
+function syncStoreFromDisk(): void {
+  try {
+    if (!fs.existsSync(STORE_PATH)) return;
+    const stat = fs.statSync(STORE_PATH);
+    if (stat.mtimeMs > lastStoreMtimeMs) {
+      store = loadStore();
+    }
+  } catch {
+    // keep current in-memory state
+  }
+}
 
 function saveStore(): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
     }
-    const tmpPath = `${STORE_PATH}.tmp`;
+    const tmpPath = `${STORE_PATH}.${process.pid}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmpPath, STORE_PATH);
+    const stat = fs.statSync(STORE_PATH);
+    lastStoreMtimeMs = stat.mtimeMs;
   } catch {
     // Keep serving from in-memory store if filesystem persistence is unavailable
   }
@@ -379,13 +398,42 @@ function activateMembershipForUser(
   return record;
 }
 
+function lockMembershipForUser(user: StoredUser): StoredMembership {
+  const now = new Date().toISOString();
+  const existing = store.memberships[user.id];
+  const record: StoredMembership = {
+    userId: user.id,
+    username: user.username,
+    fullName: user.fullName,
+    planId: existing?.planId ?? '6_months',
+    status: 'revoked',
+    approvedPaymentId: existing?.approvedPaymentId ?? `admin_lock_${Date.now()}`,
+    activatedAt: existing?.activatedAt ?? now,
+    expiresAt: existing?.expiresAt ?? null,
+    updatedAt: now,
+  };
+
+  store.memberships[user.id] = record;
+  return record;
+}
+
 export function createApiApp(): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '32kb' }));
+
+  const jsonParser = express.json({ limit: '32kb' });
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.body && typeof req.body === 'object') {
+      next();
+      return;
+    }
+    jsonParser(req, res, next);
+  });
 
   app.use('/api', (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store');
+    syncStoreFromDisk();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     next();
   });
 
@@ -824,6 +872,20 @@ export function createApiApp(): Express {
     }
 
     activateMembershipForUser(user, planId, `admin_grant_${Date.now()}`);
+    saveStore();
+    res.json(buildAdminOverview());
+  });
+
+  app.post('/api/admin/memberships/:userId/lock', (req: Request, res: Response) => {
+    if (!requireAdmin(req, res)) return;
+
+    const user = store.users.find((u) => u.id === req.params.userId);
+    if (!user) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+
+    lockMembershipForUser(user);
     saveStore();
     res.json(buildAdminOverview());
   });

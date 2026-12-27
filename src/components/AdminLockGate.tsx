@@ -26,7 +26,7 @@ export function AdminLockGate({ onUnlocked, onBackHome }: AdminLockGateProps) {
 
     async function loadStatus() {
       try {
-        const res = await fetch('/api/admin/status', { cache: 'no-store' });
+        const res = await fetch(`/api/admin/status?_=${Date.now()}`, { cache: 'no-store' });
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
           throw new Error('BACKEND_UNAVAILABLE');

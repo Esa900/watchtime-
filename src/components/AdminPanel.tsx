@@ -68,7 +68,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
     async (silent = false) => {
       if (!silent) setActionError(null);
       try {
-        const res = await fetch('/api/admin/overview', {
+        const res = await fetch(`/api/admin/overview?_=${Date.now()}`, {
           cache: 'no-store',
           headers: { Authorization: `Bearer ${adminToken}` },
         });
@@ -94,15 +94,15 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
 
   useEffect(() => {
     void fetchOverview(false);
-  }, [fetchOverview]);
+  }, [fetchOverview, activeTab]);
 
-  // Keep admin dashboard updated every 10s while visible
+  // Fast live sync every 3s while admin panel is visible so new users & payments appear immediately
   useEffect(() => {
     const id = window.setInterval(() => {
       if (!document.hidden) {
         void fetchOverview(true);
       }
-    }, 10000);
+    }, 3000);
     return () => window.clearInterval(id);
   }, [fetchOverview]);
 
@@ -656,6 +656,23 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md font-medium transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 Unlock
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === u.id}
+                                onClick={() =>
+                                  void runAdminAction(
+                                    u.id,
+                                    `/api/admin/memberships/${encodeURIComponent(u.id)}/lock`,
+                                    'POST',
+                                    undefined,
+                                    `@${u.username} এর অ্যাকাউন্ট লক করা হয়েছে।`
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/35 text-amber-300 border border-amber-500/40 rounded-md font-medium transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <Lock className="w-3 h-3" />
+                                <span>Lock</span>
                               </button>
                               <button
                                 type="button"
