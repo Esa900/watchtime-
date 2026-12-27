@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   AlertCircle,
   Bookmark,
@@ -24,23 +22,29 @@ import {
   RECOMMENDED_VPN_REGIONS,
   SCREEN_OPTIONS,
 } from '../lib/constants';
-import { db, handleFirestoreError, isQuotaExceededError, OperationType } from '../lib/firebase';
 import {
   buildYouTubeEmbedUrl,
   extractYouTubeVideoId,
   getYouTubeThumbnailUrl,
   getYouTubeWatchUrl,
 } from '../lib/youtube';
-import type { MembershipDoc, ScreenCount, VideoSessionDoc } from '../types';
+import type {
+  AuthUser,
+  MembershipRecord,
+  ScreenCount,
+  VideoSessionRecord,
+} from '../types';
 
 interface StudioViewProps {
-  user: User | null;
+  user: AuthUser | null;
+  authToken: string | null;
   hasAccess: boolean;
-  isAdmin: boolean;
-  membership: MembershipDoc | null;
-  savedSessions: VideoSessionDoc[];
+  membership: MembershipRecord | null;
+  savedSessions: VideoSessionRecord[];
+  onSessionAdded: (session: VideoSessionRecord) => void;
+  onSessionDeleted: (sessionId: string) => void;
   onGoToPayment: () => void;
-  onSignIn: () => void;
+  onOpenAuth: () => void;
 }
 
 function formatTimer(seconds: number): string {
@@ -52,12 +56,14 @@ function formatTimer(seconds: number): string {
 
 export function StudioView({
   user,
+  authToken,
   hasAccess,
-  isAdmin,
   membership,
   savedSessions,
+  onSessionAdded,
+  onSessionDeleted,
   onGoToPayment,
-  onSignIn,
+  onOpenAuth,
 }: StudioViewProps) {
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
@@ -191,12 +197,11 @@ export function StudioView({
   };
 
   const handleSaveSession = async () => {
-    if (!user || !previewVideoId) return;
+    if (!user || !authToken || !previewVideoId) return;
     setSaving(true);
     setFormError(null);
     setSaveMessage(null);
 
-    const sessionId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const cleanUrl = (urlInput.trim() || getYouTubeWatchUrl(previewVideoId)).slice(
       0,
       MAX_URL_LENGTH
@@ -207,33 +212,47 @@ export function StudioView({
     );
 
     try {
-      await setDoc(doc(db, 'videoSessions', sessionId), {
-        id: sessionId,
-        userId: user.uid,
-        videoId: previewVideoId,
-        videoUrl: cleanUrl,
-        title: cleanTitle,
-        screenCount: selectedScreens,
-        createdAt: serverTimestamp(),
+      const res = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          videoId: previewVideoId,
+          videoUrl: cleanUrl,
+          title: cleanTitle,
+          screenCount: selectedScreens,
+        }),
       });
+      const payload = (await res.json()) as { session?: VideoSessionRecord; error?: string };
+      if (!res.ok || !payload.session) {
+        setFormError(payload.error || 'ভিডিও সেভ করা যায়নি।');
+        return;
+      }
+
+      onSessionAdded(payload.session);
       setTitleInput('');
       setSaveMessage('ভিডিওটি আপনার সেভড লাইব্রেরিতে সংরক্ষণ হয়েছে।');
-    } catch (error) {
-      if (isQuotaExceededError(error)) {
-        setFormError('ডেটাবেস কোটা শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।');
-      } else {
-        handleFirestoreError(error, OperationType.CREATE, `videoSessions/${sessionId}`);
-      }
+    } catch {
+      setFormError('সার্ভারের সাথে সংযোগ সমস্যা হয়েছে।');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteSession = async (sessionId: string) => {
+    if (!authToken) return;
     try {
-      await deleteDoc(doc(db, 'videoSessions', sessionId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `videoSessions/${sessionId}`);
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        onSessionDeleted(sessionId);
+      }
+    } catch {
+      setFormError('ভিডিও মুছতে সমস্যা হয়েছে।');
     }
   };
 
@@ -267,15 +286,15 @@ export function StudioView({
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {!user ? (
+            {!user && (
               <button
                 type="button"
-                onClick={onSignIn}
+                onClick={onOpenAuth}
                 className="px-6 py-3 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors cursor-pointer"
               >
-                গুগল লগইন করুন
+                লগইন / রেজিস্ট্রেশন করুন
               </button>
-            ) : null}
+            )}
             <button
               type="button"
               onClick={onGoToPayment}
@@ -295,13 +314,11 @@ export function StudioView({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/10 pb-5">
         <div className="space-y-1">
           <p className="text-xs text-neutral-400">
-            {isAdmin && !membership
-              ? 'অ্যাডমিন প্রিভিউ অ্যাক্সেস'
-              : membership
-                ? `${PLAN_MAP[membership.planId]?.nameBn} · মেয়াদ: ${formatDate(
-                    membership.expiresAt
-                  )}`
-                : 'সক্রিয় মেম্বারশিপ'}
+            {membership
+              ? `${PLAN_MAP[membership.planId]?.nameBn} · মেয়াদ: ${formatDate(
+                  membership.expiresAt
+                )}`
+              : 'সক্রিয় মেম্বারশিপ'}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
             মাল্টি-স্ক্রিন YouTube স্টুডিও
@@ -618,17 +635,7 @@ export function StudioView({
             </a>
           </div>
 
-          <div
-            className={`grid gap-3 ${
-              activeScreenCount >= 20
-                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5'
-                : activeScreenCount >= 10
-                  ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5'
-                  : activeScreenCount >= 6
-                    ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                    : 'grid-cols-1 sm:grid-cols-2'
-            }`}
-          >
+          <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
             {Array.from({ length: activeScreenCount }, (_, idx) => {
               const isMounted = idx < mountedScreens;
               const isPaused = Boolean(pausedTiles[idx]);

@@ -8,16 +8,14 @@ import {
   Unlock,
 } from 'lucide-react';
 import { formatBdt, IMAGES, PAYMENT_NUMBER, PLANS } from '../lib/constants';
-import type { MembershipDoc, PlanId } from '../types';
+import type { MembershipRecord, PlanId } from '../types';
 
 interface LandingViewProps {
   hasAccess: boolean;
-  isAdmin: boolean;
-  membership: MembershipDoc | null;
+  membership: MembershipRecord | null;
   pendingPaymentCount: number;
   onSelectPlan: (planId: PlanId) => void;
   onOpenStudio: () => void;
-  onOpenAdmin: () => void;
 }
 
 function ThumbnailImage({
@@ -55,12 +53,10 @@ function ThumbnailImage({
 
 export function LandingView({
   hasAccess,
-  isAdmin,
   membership,
   pendingPaymentCount,
   onSelectPlan,
   onOpenStudio,
-  onOpenAdmin,
 }: LandingViewProps) {
   return (
     <div className="space-y-20 pb-20">

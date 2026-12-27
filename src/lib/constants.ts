@@ -1,13 +1,12 @@
 import type { PlanDefinition, PlanId, ScreenCount } from '../types';
 
-export const ADMIN_EMAIL = 'mdesaali391@gmail.com';
 export const PAYMENT_NUMBER = '01750721835';
 
-// Validation constants synchronized verbatim with firebase-blueprint.json & firestore.rules
+// Validation constants synchronized with server.ts
+export const USERNAME_REGEX = /^[a-z0-9_.-]{3,30}$/;
 export const SENDER_NUMBER_REGEX = /^01[3-9][0-9]{8}$/;
 export const TRX_ID_REGEX = /^[A-Za-z0-9]{6,20}$/;
 export const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
-export const DOC_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 export const MAX_ADMIN_NOTE_LENGTH = 300;
 export const MAX_TITLE_LENGTH = 120;
 export const MAX_URL_LENGTH = 300;
@@ -80,7 +79,12 @@ export const PLAN_MAP: Record<PlanId, PlanDefinition> = {
   lifetime: PLANS[2],
 };
 
-export const SCREEN_OPTIONS: { count: ScreenCount; labelBn: string; noteBn: string; primary?: boolean }[] = [
+export const SCREEN_OPTIONS: {
+  count: ScreenCount;
+  labelBn: string;
+  noteBn: string;
+  primary?: boolean;
+}[] = [
   { count: 10, labelBn: '১০ স্ক্রিন', noteBn: 'স্ট্যান্ডার্ড সেটআপ', primary: true },
   { count: 20, labelBn: '২০ স্ক্রিন', noteBn: 'ম্যাক্সিমাম ওয়াচটাইম', primary: true },
   { count: 4, labelBn: '৪ স্ক্রিন', noteBn: 'হালকা ডিভাইস' },
@@ -99,9 +103,10 @@ export function formatBdt(amount: number): string {
   return `৳${amount.toLocaleString('en-US')}`;
 }
 
-export function formatDateTime(ts: { toDate?: () => Date } | null | undefined): string {
-  if (!ts || typeof ts.toDate !== 'function') return '—';
-  const d = ts.toDate();
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -111,9 +116,10 @@ export function formatDateTime(ts: { toDate?: () => Date } | null | undefined): 
   });
 }
 
-export function formatDate(ts: { toDate?: () => Date } | null | undefined): string {
-  if (!ts || typeof ts.toDate !== 'function') return 'Lifetime';
-  const d = ts.toDate();
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return 'Lifetime';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',

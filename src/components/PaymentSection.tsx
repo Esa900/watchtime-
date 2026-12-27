@@ -1,6 +1,4 @@
 import React, { useState } from 'react';
-import type { User } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   AlertCircle,
   Check,
@@ -20,26 +18,29 @@ import {
   SENDER_NUMBER_REGEX,
   TRX_ID_REGEX,
 } from '../lib/constants';
-import { db, handleFirestoreError, isQuotaExceededError, OperationType } from '../lib/firebase';
-import type { PaymentDoc, PaymentMethod, PlanId } from '../types';
+import type { AuthUser, PaymentMethod, PaymentRecord, PlanId } from '../types';
 
 interface PaymentSectionProps {
-  user: User | null;
+  user: AuthUser | null;
+  authToken: string | null;
   selectedPlan: PlanId;
   onSelectPlan: (planId: PlanId) => void;
-  userPayments: PaymentDoc[];
+  userPayments: PaymentRecord[];
   hasAccess: boolean;
-  onSignIn: () => void;
+  onPaymentSubmitted: (payment: PaymentRecord) => void;
+  onOpenAuth: () => void;
   onOpenStudio: () => void;
 }
 
 export function PaymentSection({
   user,
+  authToken,
   selectedPlan,
   onSelectPlan,
   userPayments,
   hasAccess,
-  onSignIn,
+  onPaymentSubmitted,
+  onOpenAuth,
   onOpenStudio,
 }: PaymentSectionProps) {
   const [method, setMethod] = useState<PaymentMethod>('bkash');
@@ -67,13 +68,8 @@ export function PaymentSection({
     setFormError(null);
     setFormSuccess(null);
 
-    if (!user) {
-      setFormError('পেমেন্ট সাবমিট করার আগে অনুগ্রহ করে গুগল অ্যাকাউন্ট দিয়ে লগইন করুন।');
-      return;
-    }
-
-    if (!user.emailVerified || !user.email) {
-      setFormError('আপনার ইমেইল ভেরিফাইড নয়। ভেরিফাইড গুগল অ্যাকাউন্ট ব্যবহার করুন।');
+    if (!user || !authToken) {
+      setFormError('পেমেন্ট সাবমিট করার আগে অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।');
       return;
     }
 
@@ -90,43 +86,36 @@ export function PaymentSection({
       return;
     }
 
-    const hasPendingSame = userPayments.some((p) => p.status === 'pending' && p.trxId === cleanTrx);
-    if (hasPendingSame) {
-      setFormError('এই Transaction ID ইতিমধ্যেই জমা দেওয়া হয়েছে।');
-      return;
-    }
-
     setSubmitting(true);
-    const paymentId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const path = 'payments';
-
     try {
-      await setDoc(doc(db, path, paymentId), {
-        id: paymentId,
-        userId: user.uid,
-        userEmail: user.email,
-        userName: (user.displayName || user.email.split('@')[0] || 'Creator').slice(0, 100),
-        planId: activePlan.id,
-        amountBdt: activePlan.priceBdt,
-        method,
-        senderNumber: cleanSender,
-        trxId: cleanTrx,
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const res = await fetch('/api/payments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          planId: activePlan.id,
+          method,
+          senderNumber: cleanSender,
+          trxId: cleanTrx,
+        }),
       });
 
+      const payload = (await res.json()) as { payment?: PaymentRecord; error?: string };
+      if (!res.ok || !payload.payment) {
+        setFormError(payload.error || 'পেমেন্ট সাবমিট করা যায়নি। আবার চেষ্টা করুন।');
+        return;
+      }
+
+      onPaymentSubmitted(payload.payment);
       setSenderNumber('');
       setTrxId('');
       setFormSuccess(
         'আপনার পেমেন্ট রিকোয়েস্ট সফলভাবে জমা হয়েছে! অ্যাডমিন যাচাই করে Approve করলেই সাথে সাথে আপনার স্টুডিও আনলক হয়ে যাবে।'
       );
-    } catch (error) {
-      if (isQuotaExceededError(error)) {
-        setFormError('ডেটাবেস কোটা শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।');
-      } else {
-        handleFirestoreError(error, OperationType.CREATE, `${path}/${paymentId}`);
-      }
+    } catch {
+      setFormError('সার্ভারের সাথে সংযোগ সমস্যা হয়েছে। আবার চেষ্টা করুন।');
     } finally {
       setSubmitting(false);
     }
@@ -269,19 +258,24 @@ export function PaymentSection({
             {!user ? (
               <div className="py-10 text-center space-y-4">
                 <p className="text-sm text-neutral-300 max-w-md mx-auto">
-                  আপনার পেমেন্ট ও মেম্বারশিপ অ্যাকাউন্টের সাথে সংযুক্ত করতে প্রথমে গুগল
-                  দিয়ে লগইন করুন।
+                  আপনার পেমেন্ট ও মেম্বারশিপ অ্যাকাউন্টের সাথে সংযুক্ত করতে প্রথমে লগইন বা
+                  নতুন অ্যাকাউন্ট রেজিস্ট্রেশন করুন।
                 </p>
                 <button
                   type="button"
-                  onClick={onSignIn}
+                  onClick={onOpenAuth}
                   className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors cursor-pointer"
                 >
-                  <span>গুগল অ্যাকাউন্ট দিয়ে লগইন করুন</span>
+                  <span>লগইন / রেজিস্ট্রেশন করুন</span>
                 </button>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
+                <p className="text-xs text-neutral-400">
+                  অ্যাকাউন্ট: <span className="text-white font-medium">{user.fullName}</span> (
+                  <span className="font-mono text-neutral-200">{user.username}</span>)
+                </p>
+
                 {/* Payment Method Selector */}
                 <div className="space-y-2">
                   <label className="block text-xs font-medium text-neutral-300">

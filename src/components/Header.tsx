@@ -1,17 +1,14 @@
 import { useState } from 'react';
-import type { User } from 'firebase/auth';
 import { Lock, LogOut, Menu, X } from 'lucide-react';
-import type { AppView } from '../types';
+import type { AppView, AuthUser } from '../types';
 
 interface HeaderProps {
   currentView: AppView;
   onNavigate: (view: AppView) => void;
-  user: User | null;
+  user: AuthUser | null;
   hasAccess: boolean;
-  isAdmin: boolean;
-  onSignIn: () => void;
+  onOpenAuth: () => void;
   onSignOut: () => void;
-  authLoading: boolean;
 }
 
 export function Header({
@@ -19,10 +16,8 @@ export function Header({
   onNavigate,
   user,
   hasAccess,
-  isAdmin,
-  onSignIn,
+  onOpenAuth,
   onSignOut,
-  authLoading,
 }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -81,21 +76,21 @@ export function Header({
             <button
               type="button"
               onClick={onSignOut}
-              disabled={authLoading}
-              title={user.email ?? 'Sign out'}
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-neutral-200 bg-[#1A1E26] hover:bg-[#232833] border border-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              title={`Signed in as ${user.username}`}
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-neutral-200 bg-[#1A1E26] hover:bg-[#232833] border border-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
+              <span className="font-mono text-neutral-300 max-w-[110px] truncate">
+                {user.username}
+              </span>
               <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>লগআউট</span>
             </button>
           ) : (
             <button
               type="button"
-              onClick={onSignIn}
-              disabled={authLoading}
-              className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              onClick={onOpenAuth}
+              className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {authLoading ? 'অপেক্ষা করুন...' : 'গুগল লগইন'}
+              লগইন / রেজিস্ট্রেশন
             </button>
           )}
 
@@ -141,7 +136,7 @@ export function Header({
               className="w-full flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-neutral-300 hover:bg-white/5 rounded-lg border-t border-white/10 mt-2 pt-3 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
-              <span className="truncate">{user.email} — লগআউট</span>
+              <span className="truncate">{user.username} — লগআউট</span>
             </button>
           )}
         </div>
