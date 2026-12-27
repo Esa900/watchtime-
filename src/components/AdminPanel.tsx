@@ -6,6 +6,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Trash2,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -40,6 +41,8 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState('');
+  const [confirmDeletePaymentId, setConfirmDeletePaymentId] = useState<string | null>(null);
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
   const [grantPlanMap, setGrantPlanMap] = useState<Record<string, PlanId>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -61,31 +64,46 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
     setMetrics(data.metrics);
   }, []);
 
-  const fetchOverview = useCallback(async () => {
-    setActionError(null);
-    try {
-      const res = await fetch('/api/admin/overview', {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (res.status === 401) {
-        onSessionExpired();
-        return;
+  const fetchOverview = useCallback(
+    async (silent = false) => {
+      if (!silent) setActionError(null);
+      try {
+        const res = await fetch('/api/admin/overview', {
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
+        if (res.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        if (!res.ok) {
+          throw new Error('Failed to load overview');
+        }
+        const data = (await res.json()) as AdminOverviewResponse;
+        applyOverview(data);
+      } catch {
+        if (!silent) {
+          setActionError('ডেটা লোড করা যায়নি। রিফ্রেশ বাটনে ক্লিক করুন।');
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-      if (!res.ok) {
-        throw new Error('Failed to load overview');
-      }
-      const data = (await res.json()) as AdminOverviewResponse;
-      applyOverview(data);
-    } catch {
-      setActionError('ডেটা লোড করা যায়নি। রিফ্রেশ বাটনে ক্লিক করুন।');
-    } finally {
-      setLoading(false);
-    }
-  }, [adminToken, applyOverview, onSessionExpired]);
+    },
+    [adminToken, applyOverview, onSessionExpired]
+  );
 
   useEffect(() => {
-    void fetchOverview();
+    void fetchOverview(false);
+  }, [fetchOverview]);
+
+  // Keep admin dashboard updated every 10s while visible
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchOverview(true);
+      }
+    }, 10000);
+    return () => window.clearInterval(id);
   }, [fetchOverview]);
 
   const filteredPayments = useMemo(() => {
@@ -129,6 +147,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
   const runAdminAction = async (
     busyKey: string,
     url: string,
+    method: 'POST' | 'DELETE',
     body: Record<string, unknown> | undefined,
     successMessage: string
   ) => {
@@ -138,9 +157,9 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
 
     try {
       const res = await fetch(url, {
-        method: 'POST',
+        method,
         headers: {
-          'Content-Type': 'application/json',
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
           Authorization: `Bearer ${adminToken}`,
         },
         body: body ? JSON.stringify(body) : undefined,
@@ -180,7 +199,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => void fetchOverview()}
+            onClick={() => void fetchOverview(false)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-neutral-200 bg-[#1A1E26] hover:bg-[#242934] border border-white/10 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -414,6 +433,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                                 const ok = await runAdminAction(
                                   payment.id,
                                   `/api/admin/payments/${encodeURIComponent(payment.id)}/reject`,
+                                  'POST',
                                   { note: rejectNote },
                                   `@${payment.username} এর পেমেন্ট বাতিল করা হয়েছে।`
                                 );
@@ -437,6 +457,33 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                               বাতিল
                             </button>
                           </div>
+                        ) : confirmDeletePaymentId === payment.id ? (
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyId === payment.id}
+                              onClick={async () => {
+                                const ok = await runAdminAction(
+                                  payment.id,
+                                  `/api/admin/payments/${encodeURIComponent(payment.id)}`,
+                                  'DELETE',
+                                  undefined,
+                                  `পেমেন্ট রেকর্ডটি মুছে ফেলা হয়েছে।`
+                                );
+                                if (ok) setConfirmDeletePaymentId(null);
+                              }}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              Delete?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePaymentId(null)}
+                              className="px-2 py-1 text-neutral-400 hover:text-white cursor-pointer"
+                            >
+                              না
+                            </button>
+                          </div>
                         ) : (
                           <div className="inline-flex items-center gap-2">
                             {payment.status !== 'approved' && (
@@ -447,6 +494,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                                   void runAdminAction(
                                     payment.id,
                                     `/api/admin/payments/${encodeURIComponent(payment.id)}/approve`,
+                                    'POST',
                                     undefined,
                                     `@${payment.username} এর পেমেন্ট অনুমোদিত হয়েছে ও স্টুডিও আনলক হয়েছে।`
                                   )
@@ -469,6 +517,14 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                                 Reject
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePaymentId(payment.id)}
+                              aria-label="Delete payment"
+                              className="p-1.5 text-neutral-500 hover:text-rose-400 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         )}
                       </td>
@@ -488,7 +544,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                   <th className="py-3 px-4 font-medium">রেজিস্ট্রেশন তারিখ</th>
                   <th className="py-3 px-4 font-medium text-right">পেমেন্ট</th>
                   <th className="py-3 px-4 font-medium">মেম্বারশিপ</th>
-                  <th className="py-3 px-4 font-medium text-right">সরাসরি আনলক</th>
+                  <th className="py-3 px-4 font-medium text-right">অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-xs">
@@ -539,40 +595,78 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            <select
-                              value={selectedGrantPlan}
-                              onChange={(e) =>
-                                setGrantPlanMap((prev) => ({
-                                  ...prev,
-                                  [u.id]: e.target.value as PlanId,
-                                }))
-                              }
-                              aria-label={`Select plan for ${u.username}`}
-                              className="px-2 py-1.5 bg-[#0B0D10] border border-white/15 rounded-md text-xs text-white focus:outline-none"
-                            >
-                              {PLANS.map((plan) => (
-                                <option key={plan.id} value={plan.id}>
-                                  {plan.nameEn}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              disabled={busyId === u.id}
-                              onClick={() =>
-                                void runAdminAction(
-                                  u.id,
-                                  `/api/admin/memberships/${encodeURIComponent(u.id)}/grant`,
-                                  { planId: selectedGrantPlan },
-                                  `@${u.username} এর জন্য ${PLAN_MAP[selectedGrantPlan].nameEn} আনলক করা হয়েছে।`
-                                )
-                              }
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md font-medium transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              Unlock
-                            </button>
-                          </div>
+                          {confirmDeleteUserId === u.id ? (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={busyId === u.id}
+                                onClick={async () => {
+                                  const ok = await runAdminAction(
+                                    u.id,
+                                    `/api/admin/users/${encodeURIComponent(u.id)}`,
+                                    'DELETE',
+                                    undefined,
+                                    `@${u.username} অ্যাকাউন্টটি মুছে ফেলা হয়েছে।`
+                                  );
+                                  if (ok) setConfirmDeleteUserId(null);
+                                }}
+                                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded font-medium cursor-pointer disabled:opacity-50"
+                              >
+                                Delete?
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteUserId(null)}
+                                className="px-2 py-1 text-neutral-400 hover:text-white cursor-pointer"
+                              >
+                                না
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-2">
+                              <select
+                                value={selectedGrantPlan}
+                                onChange={(e) =>
+                                  setGrantPlanMap((prev) => ({
+                                    ...prev,
+                                    [u.id]: e.target.value as PlanId,
+                                  }))
+                                }
+                                aria-label={`Select plan for ${u.username}`}
+                                className="px-2 py-1.5 bg-[#0B0D10] border border-white/15 rounded-md text-xs text-white focus:outline-none"
+                              >
+                                {PLANS.map((plan) => (
+                                  <option key={plan.id} value={plan.id}>
+                                    {plan.nameEn}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={busyId === u.id}
+                                onClick={() =>
+                                  void runAdminAction(
+                                    u.id,
+                                    `/api/admin/memberships/${encodeURIComponent(u.id)}/grant`,
+                                    'POST',
+                                    { planId: selectedGrantPlan },
+                                    `@${u.username} এর জন্য ${PLAN_MAP[selectedGrantPlan].nameEn} আনলক করা হয়েছে।`
+                                  )
+                                }
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md font-medium transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                Unlock
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteUserId(u.id)}
+                                aria-label={`Delete user ${u.username}`}
+                                className="p-1.5 text-neutral-500 hover:text-rose-400 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -634,6 +728,7 @@ export function AdminPanel({ adminToken, onLockPanel, onSessionExpired }: AdminP
                             void runAdminAction(
                               member.userId,
                               `/api/admin/memberships/${encodeURIComponent(member.userId)}/toggle`,
+                              'POST',
                               undefined,
                               `@${member.username} এর মেম্বারশিপ আপডেট হয়েছে।`
                             )
